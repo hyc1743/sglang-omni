@@ -13,6 +13,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -199,6 +200,26 @@ func main() {
 // lock) and keeps its data, logs and cache in the VoxtNew folders that
 // MyGo named after the app before 2.0.0, where testers' libraries are.
 func nameApp() error {
+	if exe, err := os.Executable(); err == nil {
+		if paths, ok := resolvePortablePaths(exe); ok {
+			for _, p := range []struct {
+				name mygo.PathName
+				dir  string
+			}{
+				{mygo.PathUserData, paths.userData},
+				{mygo.PathLogs, paths.logs},
+				{mygo.PathCache, paths.cache},
+			} {
+				if err := os.MkdirAll(p.dir, 0o755); err != nil {
+					return fmt.Errorf("portable mode: cannot create %s: %w", p.dir, err)
+				}
+				mygo.App.SetPath(p.name, p.dir)
+			}
+			portableFamilyDir = paths.family
+			mygo.App.SetName("Voxt")
+			return nil
+		}
+	}
 	mygo.App.SetName("VoxtNew")
 	for _, p := range []mygo.PathName{mygo.PathUserData, mygo.PathLogs, mygo.PathCache} {
 		dir, err := mygo.App.Path(p)

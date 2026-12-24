@@ -45,7 +45,11 @@ type familyState struct {
 // familyConfig is how VoxtNew joins the family: tests put the family
 // directory and the model library in their data folder.
 var familyConfig = func(a *app) actnow.Config {
-	return actnow.Config{Version: mygo.App.Version(), Logf: log.Printf}
+	cfg := actnow.Config{Version: mygo.App.Version(), Logf: log.Printf}
+	if portableFamilyDir != "" {
+		cfg.Dir = family.At(portableFamilyDir)
+	}
+	return cfg
 }
 
 // openFamily opens the family directory and VoxtNew's place in it (a
