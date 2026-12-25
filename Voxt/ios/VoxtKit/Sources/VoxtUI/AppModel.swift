@@ -30,6 +30,9 @@ public final class AppModel: ObservableObject {
                 try? channel?.setLanguage(settings.general.language)
                 languages.sort { $0.displayName(chinese: showsChinese) < $1.displayName(chinese: showsChinese) }
             }
+            if settings.keyboard.typing != oldValue.keyboard.typing {
+                try? channel?.setTypingPreference(settings.keyboard.typing)
+            }
             scheduleSave()
         }
     }
@@ -94,6 +97,7 @@ public final class AppModel: ObservableObject {
         let loaded = settingsStore.load()
         UILanguage.current = loaded.general.language
         try? channel?.setLanguage(loaded.general.language)
+        try? channel?.setTypingPreference(loaded.keyboard.typing)
         settings = loaded
         let snapshot = SettingsSnapshot(loaded)
         self.snapshot = snapshot

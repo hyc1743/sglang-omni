@@ -223,3 +223,10 @@
 "Part of the download kept arriving damaged. Try again." = "Part of the download kept arriving damaged. Try again.";
 "The download does not match this build's model list. Try again later." = "The download does not match this build's model list. Try again later.";
 "The download could not be saved: %@" = "The download could not be saved: %@";
+"Default keyboard mode" = "Default keyboard mode";
+"Typing" = "Typing";
+"Chinese input scheme" = "Chinese input scheme";
+"Xiaohe Shuangpin" = "Xiaohe Shuangpin";
+"Full Pinyin" = "Full Pinyin";
+"Show Xiaohe key hints" = "Show Xiaohe key hints";
+"Offline 26-key typing with Xiaohe Shuangpin, Full Pinyin, and English. Switch between voice and typing with one tap on the keyboard." = "Offline 26-key typing with Xiaohe Shuangpin, Full Pinyin, and English. Switch between voice and typing with one tap on the keyboard.";

@@ -33,17 +33,29 @@ public struct KeyboardView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            topBar
-                .frame(height: 36)
-                .padding(.top, 10)
-            Spacer(minLength: 6)
-            centerStage
-                .animation(.spring(response: 0.3, dampingFraction: 0.84), value: stageKey)
-            Spacer(minLength: 6)
-            dock
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
+        Group {
+            if model.surfaceMode == .typing {
+                TypingKeyboardView(
+                    typing: model.typing,
+                    language: model.language,
+                    showsNextKeyboard: showsNextKeyboard,
+                    nextKeyboard: nextKeyboard,
+                    switchToVoice: { model.setSurfaceMode(.voice) }
+                )
+            } else {
+                VStack(spacing: 0) {
+                    topBar
+                        .frame(height: 36)
+                        .padding(.top, 10)
+                    Spacer(minLength: 6)
+                    centerStage
+                        .animation(.spring(response: 0.3, dampingFraction: 0.84), value: stageKey)
+                    Spacer(minLength: 6)
+                    dock
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.locale, AppLocalization.locale(for: model.language))
@@ -594,6 +606,12 @@ public struct KeyboardView: View {
                 .frame(width: 46)
                 .accessibilityLabel(K("Next keyboard"))
             }
+            DockKey(prominent: false, scheme: scheme, action: { model.setSurfaceMode(.typing) }) {
+                Image(systemName: "keyboard")
+                    .font(.system(size: 17, weight: .medium))
+            }
+            .frame(width: 46)
+            .accessibilityLabel(K("Typing mode"))
             DockKey(prominent: true, scheme: scheme, action: { model.type(" ") }) {
                 Text(K("space"))
                     .font(.system(size: 15, weight: .medium))

@@ -223,3 +223,10 @@
 "Part of the download kept arriving damaged. Try again." = "有一部分下载内容多次损坏，请重试。";
 "The download does not match this build's model list. Try again later." = "下载内容与这个版本的模型清单不符，请稍后重试。";
 "The download could not be saved: %@" = "下载内容无法保存：%@";
+"Default keyboard mode" = "键盘默认模式";
+"Typing" = "打字";
+"Chinese input scheme" = "中文输入方案";
+"Xiaohe Shuangpin" = "小鹤双拼";
+"Full Pinyin" = "全拼";
+"Show Xiaohe key hints" = "显示小鹤键位提示";
+"Offline 26-key typing with Xiaohe Shuangpin, Full Pinyin, and English. Switch between voice and typing with one tap on the keyboard." = "离线 26 键打字，支持小鹤双拼、全拼与英文，可在键盘上一键切换语音与打字模式。";

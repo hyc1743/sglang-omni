@@ -1,4 +1,5 @@
 import SwiftUI
+import VoxtBridge
 import VoxtKit
 #if os(iOS)
 import UIKit
@@ -47,6 +48,24 @@ struct KeyboardSettings: View {
                     .accessibilityIdentifier("keyboard.ready")
             } footer: {
                 Text(L("Off: the keyboard turns the microphone on when you first tap it, by opening Voxt."))
+            }
+            Section {
+                Picker(L("Default keyboard mode"), selection: $model.settings.keyboard.typing.defaultMode) {
+                    Text(L("Voice")).tag(KeyboardTypingPreference.SurfaceMode.voice)
+                    Text(L("Typing")).tag(KeyboardTypingPreference.SurfaceMode.typing)
+                }
+                .accessibilityIdentifier("keyboard.defaultMode")
+                Picker(L("Chinese input scheme"), selection: $model.settings.keyboard.typing.chineseScheme) {
+                    Text(L("Xiaohe Shuangpin")).tag(KeyboardTypingPreference.ChineseScheme.xiaohe)
+                    Text(L("Full Pinyin")).tag(KeyboardTypingPreference.ChineseScheme.pinyin)
+                }
+                .accessibilityIdentifier("keyboard.chineseScheme")
+                if model.settings.keyboard.typing.chineseScheme == .xiaohe {
+                    Toggle(L("Show Xiaohe key hints"), isOn: $model.settings.keyboard.typing.showXiaoheHints)
+                        .accessibilityIdentifier("keyboard.xiaoheHints")
+                }
+            } footer: {
+                Text(L("Offline 26-key typing with Xiaohe Shuangpin, Full Pinyin, and English. Switch between voice and typing with one tap on the keyboard."))
             }
             if let host = model.dictation {
                 Section {

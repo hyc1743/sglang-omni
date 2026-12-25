@@ -24,6 +24,7 @@ let package = Package(
     products: [
         .library(name: "VoxtKit", targets: ["VoxtKit"]),
         .library(name: "VoxtUI", targets: ["VoxtUI"]),
+        .library(name: "VoxtIME", targets: ["VoxtIME"]),
         // The keyboard extension's: no Go core, to stay small.
         .library(name: "VoxtKeyboard", targets: ["VoxtKeyboard"]),
     ] + (local ? [.library(name: "VoxtLocal", targets: ["VoxtLocal"])] : []),
@@ -39,10 +40,11 @@ let package = Package(
             ]
         ),
         .target(name: "VoxtBridge"),
+        .target(name: "VoxtIME", resources: [.process("Resources")]),
         .target(name: "VoxtKit", dependencies: ["CVoxtCore", "VoxtBridge"]),
         .target(name: "VoxtUI", dependencies: ["VoxtKit", "VoxtBridge"], resources: [.process("Resources")]),
-        .target(name: "VoxtKeyboard", dependencies: ["VoxtBridge"], resources: [.process("Resources")]),
+        .target(name: "VoxtKeyboard", dependencies: ["VoxtBridge", "VoxtIME"], resources: [.process("Resources")]),
         .testTarget(name: "VoxtKitTests",
-                    dependencies: ["VoxtKit", "VoxtUI", "VoxtBridge", "VoxtKeyboard"] + (local ? ["VoxtLocal"] : [])),
+                    dependencies: ["VoxtKit", "VoxtUI", "VoxtBridge", "VoxtIME", "VoxtKeyboard"] + (local ? ["VoxtLocal"] : [])),
     ] + localTargets
 )

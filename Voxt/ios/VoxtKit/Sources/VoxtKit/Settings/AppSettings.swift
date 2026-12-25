@@ -1,4 +1,5 @@
 import Foundation
+import VoxtBridge
 
 /// A feature of a voice session, as on macOS: Transcribe writes down what
 /// was said, Translate translates it, Rewrite follows a spoken instruction
@@ -103,6 +104,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         /// keyboard works in other apps without coming back here. Off by default
         /// so users who do not use the keyboard do not hold the mic in the background.
         public var ready = false
+        /// Typing mode and Chinese input scheme preferences (synced to the keyboard extension).
+        public var typing = KeyboardTypingPreference()
     }
 
     public struct Dictionary: Codable, Equatable, Sendable {

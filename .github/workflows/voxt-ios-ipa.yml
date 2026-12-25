@@ -1,0 +1,79 @@
+name: Voxt iOS Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ios-keyboard-shuangpin
+    paths:
+      - "Voxt/ios/**"
+      - ".github/workflows/voxt-ios-ipa.yml"
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: Voxt/go.mod
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Show Xcode and Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run VoxtKit Swift tests (IME, Localization, Keyboard, Stores)
+        env:
+          VOXT_LOCAL: "0"
+        run: |
+          Voxt/ios/scripts/test-kit.sh --filter "VoxtIMETests|LocalizationTests|StoresTests|KeyboardFieldTests"
+
+      - name: Generate Xcode project
+        working-directory: Voxt/ios/App
+        run: xcodegen
+
+      - name: Build unsigned iOS app (arm64 iphoneos)
+        working-directory: Voxt/ios/App
+        run: |
+          xcodebuild \
+            -project Voxt.xcodeproj \
+            -scheme Voxt \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-ios \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Verify keyboard extension & lexicon bundle and package IPA
+        working-directory: Voxt/ios/App
+        run: |
+          APP_PATH="build-ios/Build/Products/Release-iphoneos/Voxt.app"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex"
+          echo "=== Lexicon files inside app bundle ==="
+          find "$APP_PATH" -name "voxt-ime-zh.dat" -exec ls -lh {} \;
+          test -n "$(find "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex" -name 'voxt-ime-zh.dat')"
+          rm -rf Payload Voxt-iOS-Shuangpin.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry Voxt-iOS-Shuangpin.ipa Payload
+          ls -lh Voxt-iOS-Shuangpin.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voxt-iOS-Shuangpin-ipa
+          path: Voxt/ios/App/Voxt-iOS-Shuangpin.ipa
+          retention-days: 14

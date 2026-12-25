@@ -12,6 +12,46 @@ public enum DictationFeature: String, Codable, Sendable {
     case translate
 }
 
+/// Shared keyboard typing settings synced from the app to the keyboard extension.
+public struct KeyboardTypingPreference: Codable, Equatable, Sendable {
+    public enum SurfaceMode: String, Codable, CaseIterable, Identifiable, Sendable {
+        case voice
+        case typing
+
+        public var id: String { rawValue }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = SurfaceMode(rawValue: raw) ?? .voice
+        }
+    }
+
+    public enum ChineseScheme: String, Codable, CaseIterable, Identifiable, Sendable {
+        case xiaohe
+        case pinyin
+
+        public var id: String { rawValue }
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = ChineseScheme(rawValue: raw) ?? .xiaohe
+        }
+    }
+
+    /// Which surface the keyboard opens on (voice orb or 26-key typing).
+    public var defaultMode: SurfaceMode
+    /// Chinese input scheme (Xiaohe Shuangpin or Full Pinyin).
+    public var chineseScheme: ChineseScheme
+    /// Show subtle Xiaohe final hints on 26-key caps while in Xiaohe mode.
+    public var showXiaoheHints: Bool
+
+    public init(defaultMode: SurfaceMode = .voice, chineseScheme: ChineseScheme = .xiaohe, showXiaoheHints: Bool = true) {
+        self.defaultMode = defaultMode
+        self.chineseScheme = chineseScheme
+        self.showXiaoheHints = showXiaoheHints
+    }
+}
+
 /// What the keyboard asks the app.
 public struct DictationCommand: Codable, Equatable, Sendable {
     public enum Action: String, Codable, Sendable {
@@ -212,6 +252,9 @@ public final class DictationChannel: @unchecked Sendable {
     private var stateURL: URL { directory.appendingPathComponent("state.json") }
     private var ackURL: URL { directory.appendingPathComponent("ack.json") }
     private var languageURL: URL { directory.appendingPathComponent("language.json") }
+    private var typingURL: URL { directory.appendingPathComponent("typing.json") }
+    /// Local IME user-frequency file persisted in the shared App Group container.
+    public var userFrequencyURL: URL { directory.appendingPathComponent("ime-user-freq.json") }
     /// One file per pending request, so taking one never touches another: two keyboards hold separate channels
     /// (shared() makes a new one each time), and this instance's lock does not guard the other's.
     private var requestsURL: URL { directory.appendingPathComponent("requests", isDirectory: true) }
@@ -372,6 +415,17 @@ public final class DictationChannel: @unchecked Sendable {
     /// Reads the app's UI language preference, or "" when unset.
     public func language() -> String {
         read(LanguagePreference.self, from: languageURL)?.language ?? ""
+    }
+
+    /// Stores the keyboard's typing preferences so the extension updates immediately.
+    public func setTypingPreference(_ preference: KeyboardTypingPreference) throws {
+        try write(preference, to: typingURL)
+        post(.state)
+    }
+
+    /// Reads the keyboard's typing preferences, or defaults when unset.
+    public func typingPreference() -> KeyboardTypingPreference {
+        read(KeyboardTypingPreference.self, from: typingURL) ?? KeyboardTypingPreference()
     }
 
     private var diagnosticsURL: URL { directory.appendingPathComponent("events-on") }

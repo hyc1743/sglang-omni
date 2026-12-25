@@ -121,6 +121,12 @@ public final class KeyboardModel: ObservableObject {
     @Published public private(set) var preferredChoice = DictationFeature.transcribe
     /// The UI language preference synced from the app ("", "en", "zh-Hans").
     @Published public private(set) var language = ""
+    /// Current keyboard surface (voice orb or minimalist 26-key typing).
+    @Published public private(set) var surfaceMode: KeyboardTypingPreference.SurfaceMode = .voice
+    /// Offline 26-key typing controller (Xiaohe Shuangpin, Full Pinyin, English).
+    public let typing: TypingController
+    private var lastSyncedTypingPref: KeyboardTypingPreference
+    private var lastTypingFieldID: UUID?
 
     /// A/E: what happened to each answer, oldest first, at most 64. Lengths and times only, never text, so a failed
     /// insert shows the last step it reached.
@@ -265,6 +271,15 @@ public final class KeyboardModel: ObservableObject {
         self.input = input
         self.openApp = openApp
         self.clock = clock
+        let initialTypingPref = channel?.typingPreference() ?? KeyboardTypingPreference()
+        self.lastSyncedTypingPref = initialTypingPref
+        self.surfaceMode = initialTypingPref.defaultMode
+        self.typing = TypingController(
+            input: input,
+            userFrequencyURL: channel?.userFrequencyURL,
+            preference: initialTypingPref
+        )
+        self.lastTypingFieldID = input.documentIdentifier
         eventStream = channel?.events("keyboard")  // the app's diagnostics switch, read once per keyboard load
         Self.made += 1
         // n 1 with a new pid: the extension process started again (it crashed or iOS ended it); n 2 or more: the
@@ -392,6 +407,7 @@ public final class KeyboardModel: ObservableObject {
     /// dismissals resume seamlessly, then cancel (keeping the take in History)
     /// if the keyboard does not return.
     public func disappear() {
+        typing.resetComposing()
         eventStream?.append("disappeared", id: lastTyped, ["stage": stage.map { "\($0)" } ?? NSNull(), "mem_mb": memoryFootprintMB() ?? NSNull()])
         onScreen = false
         pendingReturnCheck = true
@@ -699,8 +715,26 @@ public final class KeyboardModel: ObservableObject {
         input.deleteBackward()
     }
 
+    public func setSurfaceMode(_ mode: KeyboardTypingPreference.SurfaceMode) {
+        if mode == .voice {
+            typing.commitPendingForModeSwitch()
+        }
+        if surfaceMode != mode {
+            surfaceMode = mode
+        }
+    }
+
+    public func toggleSurfaceMode() {
+        setSurfaceMode(surfaceMode == .voice ? .typing : .voice)
+    }
+
     /// The host can report our own insertion as a change.
     public func fieldChanged() {
+        let currentID = input.documentIdentifier
+        if currentID != lastTypingFieldID {
+            lastTypingFieldID = currentID
+            typing.resetComposing()
+        }
         if let insertion, Field(input) != insertion.after {
             self.insertion = nil
         }
@@ -850,6 +884,15 @@ public final class KeyboardModel: ObservableObject {
             let preferredLanguage = channel.language()
             if language != preferredLanguage {
                 language = preferredLanguage
+            }
+            let pref = channel.typingPreference()
+            if pref != lastSyncedTypingPref {
+                let defaultChanged = pref.defaultMode != lastSyncedTypingPref.defaultMode
+                lastSyncedTypingPref = pref
+                typing.apply(preference: pref)
+                if defaultChanged {
+                    surfaceMode = pref.defaultMode
+                }
             }
         }
         guard let state else {
