@@ -11,7 +11,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -25,16 +25,25 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Show Xcode and Swift versions
+      - name: Show Xcode, Swift, and host arch
         run: |
+          uname -m
           xcodebuild -version
           swift --version
 
-      - name: Run VoxtKit Swift tests (IME, Localization, Keyboard, Stores)
+      - name: Build macOS Go core for host arch and run VoxtKit tests
         env:
           VOXT_LOCAL: "0"
         run: |
-          Voxt/ios/scripts/test-kit.sh --filter "VoxtIMETests|LocalizationTests|StoresTests|KeyboardFieldTests"
+          mkdir -p Voxt/ios/build/macos
+          HOST_GOARCH="$(go env GOARCH)"
+          (cd Voxt && CGO_ENABLED=1 GOOS=darwin GOARCH="$HOST_GOARCH" \
+            CGO_CFLAGS="-O2 -g -mmacosx-version-min=14.0" \
+            CGO_LDFLAGS="-mmacosx-version-min=14.0" \
+            go build -trimpath -buildmode=c-archive -o ios/build/macos/libvoxtcore.a ./ios/voxtcore/cabi)
+          rm -f Voxt/ios/build/macos/libvoxtcore.h
+          cd Voxt/ios/VoxtKit
+          swift test --no-parallel --filter "VoxtIMETests|LocalizationTests|StoresTests|KeyboardFieldTests"
 
       - name: Generate Xcode project
         working-directory: Voxt/ios/App
