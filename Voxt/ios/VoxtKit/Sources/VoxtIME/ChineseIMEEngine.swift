@@ -554,15 +554,23 @@ public final class ChineseIMEEngine: @unchecked Sendable {
 
     private func expandPinyinEdges(_ chain: [LatticeEdge]) -> [[UInt16]] {
         var seqs: [[UInt16]] = [[]]
+        let maxTotal = chain.count == 2 ? 48 : 24
         for edge in chain {
-            let cap = chain.count == 1 ? 8 : (edge.isPartial ? 3 : 2)
+            let cap: Int
+            if chain.count == 1 {
+                cap = 8
+            } else if chain.count == 2 && edge.isPartial {
+                cap = 6
+            } else {
+                cap = edge.isPartial ? 3 : 2
+            }
             var next: [[UInt16]] = []
             for prefix in seqs {
                 for sid in edge.syllableIDs.prefix(cap) {
                     next.append(prefix + [sid])
-                    if next.count >= 24 { break }
+                    if next.count >= maxTotal { break }
                 }
-                if next.count >= 24 { break }
+                if next.count >= maxTotal { break }
             }
             seqs = next
         }
