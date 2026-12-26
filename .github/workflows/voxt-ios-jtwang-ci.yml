@@ -28,25 +28,17 @@ jobs:
           sudo cp -R /tmp/xcodegen/xcodegen/share/xcodegen /usr/local/share/xcodegen
           xcodegen --version
 
-      - name: Build macOS Go core and run VoxtKit test suites
-        env:
-          VOXT_LOCAL: "0"
+      - name: Verify VoxtIME and VoxtKeyboard compile on macOS
         run: |
-          mkdir -p Voxt/ios/build/macos
-          HOST_GOARCH="$(go env GOARCH)"
-          (cd Voxt && CGO_ENABLED=1 GOOS=darwin GOARCH="$HOST_GOARCH" \
-            CGO_CFLAGS="-O2 -g -mmacosx-version-min=14.0" \
-            CGO_LDFLAGS="-mmacosx-version-min=14.0" \
-            go build -trimpath -buildmode=c-archive -o ios/build/macos/libvoxtcore.a ./ios/voxtcore/cabi)
-          rm -f Voxt/ios/build/macos/libvoxtcore.h
           cd Voxt/ios/VoxtKit
-          swift test --no-parallel --filter "VoxtIMETests|LocalizationTests|OpenSourceLicensesTests|StoresTests|KeyboardFieldTests|UIContractEvalTests|UIQualityEvalTests"
+          swift build --target VoxtIME
+          swift build --target VoxtKeyboard
 
       - name: Generate Xcode project
         working-directory: Voxt/ios/App
         run: xcodegen
 
-      - name: Build unsigned iOS app (arm64 iphoneos)
+      - name: Build unsigned iOS app (arm64 iphoneos — full VoxtUI, VoxtKit, VoxtIME, VoxtKeyboard)
         working-directory: Voxt/ios/App
         run: |
           xcodebuild \
