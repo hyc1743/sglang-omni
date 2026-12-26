@@ -1,0 +1,100 @@
+name: Verify Voxt iOS (jt-wang + Shuangpin)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/verify-jtwang-shuangpin
+
+jobs:
+  verify-and-build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: Voxt/go.mod
+
+      - name: Install XcodeGen (prebuilt universal binary)
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          sudo mkdir -p /usr/local/bin /usr/local/share
+          sudo cp /tmp/xcodegen/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          sudo cp -R /tmp/xcodegen/xcodegen/share/xcodegen /usr/local/share/xcodegen
+          xcodegen --version
+
+      - name: Build macOS Go core and run VoxtKit test suites
+        env:
+          VOXT_LOCAL: "0"
+        run: |
+          mkdir -p Voxt/ios/build/macos
+          HOST_GOARCH="$(go env GOARCH)"
+          (cd Voxt && CGO_ENABLED=1 GOOS=darwin GOARCH="$HOST_GOARCH" \
+            CGO_CFLAGS="-O2 -g -mmacosx-version-min=14.0" \
+            CGO_LDFLAGS="-mmacosx-version-min=14.0" \
+            go build -trimpath -buildmode=c-archive -o ios/build/macos/libvoxtcore.a ./ios/voxtcore/cabi)
+          rm -f Voxt/ios/build/macos/libvoxtcore.h
+          cd Voxt/ios/VoxtKit
+          swift test --no-parallel --filter "VoxtIMETests|LocalizationTests|OpenSourceLicensesTests|StoresTests|KeyboardFieldTests|UIContractEvalTests|UIQualityEvalTests"
+
+      - name: Generate Xcode project
+        working-directory: Voxt/ios/App
+        run: xcodegen
+
+      - name: Build unsigned iOS app (arm64 iphoneos)
+        working-directory: Voxt/ios/App
+        run: |
+          xcodebuild \
+            -project Voxt.xcodeproj \
+            -scheme Voxt \
+            -configuration Debug \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-ios \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Verify keyboard extension & lexicon bundle and package clean IPA
+        working-directory: Voxt/ios/App
+        run: |
+          APP_PATH="build-ios/Build/Products/Debug-iphoneos/Voxt.app"
+          test -d "$APP_PATH"
+          test -d "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex"
+          test -n "$(find "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex" -name 'voxt-ime-zh.dat')"
+          python3 - "$APP_PATH" "Voxt-iOS-jtwang-Shuangpin.ipa" <<'PY'
+          import os, pathlib, sys, zipfile
+          app_dir = pathlib.Path(sys.argv[1])
+          out_ipa = pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(out_ipa, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for root, dirs, files in os.walk(app_dir):
+                  dirs.sort()
+                  files.sort()
+                  for fname in files:
+                      fpath = pathlib.Path(root) / fname
+                      rel = pathlib.Path("Payload") / "Voxt.app" / fpath.relative_to(app_dir)
+                      zi = zipfile.ZipInfo(rel.as_posix(), date_time=(2026, 12, 26, 0, 0, 0))
+                      zi.create_system = 3
+                      st = fpath.stat()
+                      is_exec = bool(st.st_mode & 0o111)
+                      zi.external_attr = ((0o100755 if is_exec else 0o100644) << 16)
+                      zi.compress_type = zipfile.ZIP_DEFLATED
+                      zf.writestr(zi, fpath.read_bytes())
+          with zipfile.ZipFile(out_ipa, "r") as zc:
+              assert zc.testzip() is None
+              print(f"Built clean IPA: {out_ipa} ({out_ipa.stat().st_size / 1024 / 1024:.2f} MB, {len(zc.namelist())} files)")
+          PY
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voxt-iOS-jtwang-Shuangpin-ipa
+          path: Voxt/ios/App/Voxt-iOS-jtwang-Shuangpin.ipa
+          retention-days: 14
