@@ -38,7 +38,7 @@ jobs:
         working-directory: Voxt/ios/App
         run: xcodegen
 
-      - name: Build unsigned iOS app (arm64 iphoneos — full VoxtUI, VoxtKit, VoxtIME, VoxtKeyboard)
+      - name: Build unsigned iOS app (arm64 iphoneos — clean single Mach-O, no debug dylib)
         working-directory: Voxt/ios/App
         run: |
           xcodebuild \
@@ -48,6 +48,11 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build-ios \
+            ENABLE_DEBUG_DYLIB=NO \
+            ENABLE_PREVIEWS=NO \
+            SWIFT_OPTIMIZATION_LEVEL=-O \
+            GCC_OPTIMIZATION_LEVEL=s \
+            CURRENT_PROJECT_VERSION=9999 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
