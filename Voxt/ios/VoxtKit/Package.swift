@@ -26,6 +26,7 @@ let package = Package(
         .library(name: "VoxtBridge", targets: ["VoxtBridge"]),
         .library(name: "VoxtKit", targets: ["VoxtKit"]),
         .library(name: "VoxtUI", targets: ["VoxtUI"]),
+        .library(name: "VoxtIME", targets: ["VoxtIME"]),
         // The keyboard extension's: no Go core, to stay small.
         .library(name: "VoxtKeyboard", targets: ["VoxtKeyboard"]),
     ] + (local ? [.library(name: "VoxtLocal", targets: ["VoxtLocal"])] : []),
@@ -53,6 +54,7 @@ let package = Package(
                 .linkedLibrary("sqlite3"),
             ]
         ),
+        .target(name: "VoxtIME", resources: [.process("Resources")]),
         .target(
             name: "VoxtKit",
             dependencies: [
@@ -76,13 +78,14 @@ let package = Package(
             ],
             resources: [.process("Resources")]
         ),
-        .target(name: "VoxtKeyboard", dependencies: ["VoxtBridge", "VoxtDesign"], resources: [.process("Resources")]),
+        .target(name: "VoxtKeyboard", dependencies: ["VoxtBridge", "VoxtDesign", "VoxtIME"], resources: [.process("Resources")]),
         .testTarget(
             name: "VoxtKitTests",
             dependencies: [
                 "VoxtKit",
                 "VoxtUI",
                 "VoxtBridge",
+                "VoxtIME",
                 "VoxtKeyboard",
                 "VoxtDesign",
                 .product(name: "KotoLiveActivityKit", package: "kotocore"),

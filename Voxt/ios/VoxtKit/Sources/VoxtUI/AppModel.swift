@@ -104,6 +104,9 @@ public final class AppModel: ObservableObject {
                 let chinese = showsChinese
                 languages.sort { $0.displayName(chinese: chinese) < $1.displayName(chinese: chinese) }
             }
+            if settings.keyboard.typing != oldValue.keyboard.typing {
+                try? channel?.setTypingPreference(settings.keyboard.typing)
+            }
             if settings.diagnostics != oldValue.diagnostics {
                 DiagnosticsLog.shared.setConfig(settings.diagnostics)
                 try? channel?.setDiagnosticsEnabled(settings.diagnostics.enabled)
@@ -569,6 +572,7 @@ public final class AppModel: ObservableObject {
             TelemetryAnalytics.recordInterruptedBackgroundRun(killedBG)
         }
         try? channel?.setLanguage(loaded.general.language)
+        try? channel?.setTypingPreference(loaded.keyboard.typing)
         // Fall back to Apple Speech if a restored backup selected Qwen3-ASR ANE on an unsupported device.
         if loaded.speech.engine == .onDevice,
            loaded.speech.effectiveLocalModel == .qwen3ASR17BANE,
