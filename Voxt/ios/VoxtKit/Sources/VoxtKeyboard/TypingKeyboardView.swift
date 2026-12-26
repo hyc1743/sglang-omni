@@ -6,8 +6,14 @@ import VoxtIME
 import UIKit
 #endif
 
-/// Minimalist 26-key typing surface for `VoxtKeyboard`, built on `VoxtDesign` tokens.
-/// Adapts seamlessly to both iPhone (248 pt) and iPad (284 pt) extension heights.
+/// Apple-native-proportioned 26-key typing surface for `VoxtKeyboard`.
+///
+/// Matches standard iOS portrait keyboard geometry (264 pt on iPhone, 316 pt on iPad):
+/// - 44 pt candidate / quick-action bar
+/// - 42 pt keycaps with 12 pt vertical row spacing and 6 pt horizontal key gaps (5 pt on narrow screens)
+/// - Uniform letter key width across all three letter rows, centered Row 2 stagger, and 12 pt side buffers
+///   separating Shift / Delete from Z / M to prevent mistaps
+/// - Expanded invisible hit targets covering half of each surrounding gap so taps between keys never drop
 struct TypingKeyboardView: View {
     @ObservedObject var typing: TypingController
     let language: String
@@ -27,6 +33,8 @@ struct TypingKeyboardView: View {
         ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
         ["z", "x", "c", "v", "b", "n", "m"],
     ]
+
+    private static let quickPunctCN: [String] = ["，", "。", "？", "！"]
 
     private static let xiaoheHints: [String: String] = [
         "q": "iu", "w": "ei", "e": "e", "r": "uan", "t": "ue", "y": "un", "u": "sh", "i": "ch", "o": "uo", "p": "ie",
@@ -58,48 +66,89 @@ struct TypingKeyboardView: View {
         [".", ",", "?", "!", "'", "`", "\""],
     ]
 
-    var body: some View {
-        VStack(spacing: 4) {
-            candidateHeader
-                .frame(height: 36)
-            if typing.expandedCandidates && typing.isComposing {
-                expandedCandidateGrid
-                    .frame(maxHeight: .infinity)
-            } else {
-                keyArea
-                    .frame(maxHeight: .infinity)
-            }
+    private struct LayoutMetrics {
+        let totalWidth: CGFloat
+        let sideMargin: CGFloat
+        let keyGap: CGFloat
+        let rowGap: CGFloat
+        let keyHeight: CGFloat
+        let keyWidth: CGFloat
+        let row3SideWidth: CGFloat
+        let row3GuardGap: CGFloat
+        let cornerRadius: CGFloat
+        let isPad: Bool
+
+        init(size: CGSize) {
+            let clampedWidth = min(max(size.width, 320), 680)
+            let pad = size.height >= 295 || size.width >= 600
+            self.isPad = pad
+            self.totalWidth = clampedWidth
+            self.sideMargin = pad ? 6 : 3
+            self.keyGap = pad ? 8 : (clampedWidth >= 380 ? 6 : 5)
+            self.rowGap = pad ? 12 : 12
+            // 44 pt bar + 8 pt top + 4 * keyHeight + 3 * rowGap + 8 pt bottom = total height
+            let availableKeyArea = max(180, size.height - 44 - 14)
+            let computedRowH = floor((availableKeyArea - self.rowGap * 3) / 4)
+            self.keyHeight = min(pad ? 52 : 43, max(38, computedRowH))
+            let usable = clampedWidth - self.sideMargin * 2
+            self.keyWidth = floor((usable - self.keyGap * 9) / 10)
+            let sevenWidth = self.keyWidth * 7 + self.keyGap * 6
+            let remainingPerSide = floor((usable - sevenWidth) / 2)
+            // Apple native 12 pt protective gap between Shift/Delete and Z/M
+            let guardGap: CGFloat = pad ? 14 : 12
+            let sideW = max(38, remainingPerSide - guardGap)
+            self.row3SideWidth = sideW
+            self.row3GuardGap = max(6, remainingPerSide - sideW)
+            self.cornerRadius = pad ? 6 : 5
         }
-        .padding(.horizontal, 4)
-        .padding(.top, 4)
-        .padding(.bottom, 5)
-        .frame(maxWidth: 600, maxHeight: .infinity)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Candidate & Toolbar Header
+    var body: some View {
+        GeometryReader { geo in
+            let metrics = LayoutMetrics(size: geo.size)
+            VStack(spacing: 0) {
+                candidateHeader
+                    .frame(height: 44)
+                if typing.expandedCandidates && typing.isComposing {
+                    expandedCandidateGrid(metrics: metrics)
+                        .frame(maxHeight: .infinity)
+                        .padding(.horizontal, metrics.sideMargin)
+                        .padding(.bottom, 6)
+                } else {
+                    keyArea(metrics: metrics)
+                        .padding(.top, 6)
+                        .padding(.bottom, 4)
+                        .padding(.horizontal, metrics.sideMargin)
+                }
+            }
+            .frame(width: metrics.totalWidth, height: geo.size.height, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    // MARK: - 44 pt Native Candidate & Quick-Action Bar
 
     private var candidateHeader: some View {
         HStack(spacing: 6) {
             if typing.isComposing {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: typing.preedit)
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(theme.colors.textSecondary.color)
                         .lineLimit(1)
-                        .padding(.leading, 6)
+                        .padding(.leading, 8)
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 2) {
+                        HStack(spacing: 4) {
                             ForEach(Array(typing.candidates.enumerated()), id: \.offset) { idx, cand in
                                 Button {
                                     VoxtHaptics.selection()
                                     typing.selectCandidate(cand)
                                 } label: {
                                     Text(verbatim: cand.text)
-                                        .font(.system(size: 16.5, weight: idx == 0 ? .semibold : .regular))
-                                        .foregroundStyle(idx == 0 ? theme.colors.textPrimary.color : theme.colors.textPrimary.color.opacity(0.86))
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 1.5)
+                                        .font(.system(size: 18, weight: idx == 0 ? .semibold : .regular))
+                                        .foregroundStyle(idx == 0 ? theme.colors.textPrimary.color : theme.colors.textPrimary.color.opacity(0.88))
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 2)
                                         .background(
                                             idx == 0
                                                 ? RoundedRectangle(cornerRadius: 7, style: .continuous).fill(pillFill)
@@ -119,9 +168,9 @@ struct TypingKeyboardView: View {
                     typing.toggleExpandedCandidates()
                 } label: {
                     Image(systemName: typing.expandedCandidates ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(theme.colors.textSecondary.color)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 32, height: 32)
                         .background(Circle().fill(pillFill))
                 }
                 .buttonStyle(.plain)
@@ -129,17 +178,17 @@ struct TypingKeyboardView: View {
             } else {
                 if !typing.associations.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 6) {
                             ForEach(typing.associations, id: \.self) { word in
                                 Button {
                                     VoxtHaptics.selection()
                                     typing.selectAssociation(word)
                                 } label: {
                                     Text(verbatim: word)
-                                        .font(.system(size: 15.5, weight: .regular))
+                                        .font(.system(size: 17, weight: .regular))
                                         .foregroundStyle(theme.colors.textPrimary.color)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 3.5)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 5)
                                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(pillFill))
                                 }
                                 .buttonStyle(.plain)
@@ -148,20 +197,34 @@ struct TypingKeyboardView: View {
                         .padding(.horizontal, 4)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
+                } else if typing.inputLanguage == .chinese {
+                    // Quick 1-tap Chinese punctuation strip (keeps Row 4 spacious like Apple native keyboard)
                     HStack(spacing: 6) {
-                        Text("Voxt")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(theme.colors.textSecondary.color)
-                        if typing.inputLanguage == .chinese {
-                            schemeToggleButton
+                        ForEach(Self.quickPunctCN, id: \.self) { p in
+                            Button {
+                                playKeyFeedback()
+                                typing.tapSymbol(p)
+                            } label: {
+                                Text(verbatim: p)
+                                    .font(.system(size: 17, weight: .regular))
+                                    .foregroundStyle(theme.colors.textPrimary.color)
+                                    .frame(width: 34, height: 30)
+                                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(pillFill))
+                            }
+                            .buttonStyle(TypingKeyTapStyle())
                         }
                     }
-                    .padding(.leading, 6)
+                    .padding(.leading, 4)
+                    Spacer(minLength: 4)
+                } else {
+                    Text("Voxt")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(theme.colors.textSecondary.color)
+                        .padding(.leading, 8)
                     Spacer(minLength: 4)
                 }
 
-                if typing.inputLanguage == .chinese && !typing.associations.isEmpty {
+                if typing.inputLanguage == .chinese {
                     schemeToggleButton
                 }
 
@@ -172,20 +235,20 @@ struct TypingKeyboardView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "waveform")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .semibold))
                         Text(K("Voice"))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                     }
                     .foregroundStyle(theme.colors.textPrimary.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4.5)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
                     .background(Capsule().fill(pillFill))
                 }
                 .buttonStyle(TypingKeyTapStyle())
                 .accessibilityLabel(K("Voice mode"))
             }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 6)
     }
 
     private var schemeToggleButton: some View {
@@ -194,10 +257,10 @@ struct TypingKeyboardView: View {
             typing.toggleChineseScheme()
         } label: {
             Text(typing.chineseScheme == .xiaohe ? K("Xiaohe") : K("Pinyin"))
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(theme.colors.textPrimary.color)
-                .padding(.horizontal, 8.5)
-                .padding(.vertical, 3.5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
                 .background(Capsule().fill(pillFill))
         }
         .buttonStyle(.plain)
@@ -205,240 +268,279 @@ struct TypingKeyboardView: View {
 
     // MARK: - Expanded Candidate Grid
 
-    private var expandedCandidateGrid: some View {
+    private func expandedCandidateGrid(metrics: LayoutMetrics) -> some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 5)], spacing: 5) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 6)], spacing: 6) {
                 ForEach(Array(typing.candidates.enumerated()), id: \.offset) { idx, cand in
                     Button {
                         VoxtHaptics.selection()
                         typing.selectCandidate(cand)
                     } label: {
                         Text(verbatim: cand.text)
-                            .font(.system(size: 16.5, weight: idx == 0 ? .semibold : .regular))
+                            .font(.system(size: 18, weight: idx == 0 ? .semibold : .regular))
                             .foregroundStyle(theme.colors.textPrimary.color)
-                            .frame(maxWidth: .infinity, minHeight: 36)
-                            .padding(.horizontal, 6)
-                            .background(TypingKeySurface(prominent: true, isDark: theme.isDark))
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .padding(.horizontal, 8)
+                            .background(TypingKeySurface(prominent: true, isDark: theme.isDark, cornerRadius: metrics.cornerRadius))
                     }
                     .buttonStyle(TypingKeyTapStyle())
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
+            .padding(.top, 4)
         }
     }
 
-    // MARK: - 4-Row Key Grid (adapts smoothly to 248 pt iPhone / 284 pt iPad)
+    // MARK: - 4-Row Apple-Native Proportioned Key Area
 
-    private var keyArea: some View {
-        VStack(spacing: 5) {
+    private func keyArea(metrics: LayoutMetrics) -> some View {
+        VStack(spacing: metrics.rowGap) {
             switch typing.layer {
             case .letters:
-                letterRowsView
+                letterRowsView(metrics: metrics)
             case .numbers:
-                symbolRowsView(typing.inputLanguage == .chinese ? Self.numberRowsCN : Self.numberRowsEN, isSymbols: false)
+                symbolRowsView(typing.inputLanguage == .chinese ? Self.numberRowsCN : Self.numberRowsEN, isSymbols: false, metrics: metrics)
             case .symbols:
-                symbolRowsView(typing.inputLanguage == .chinese ? Self.symbolRowsCN : Self.symbolRowsEN, isSymbols: true)
+                symbolRowsView(typing.inputLanguage == .chinese ? Self.symbolRowsCN : Self.symbolRowsEN, isSymbols: true, metrics: metrics)
             }
-            bottomRow
-                .frame(maxHeight: .infinity)
+            bottomRow(metrics: metrics)
+                .frame(height: metrics.keyHeight)
         }
     }
 
-    private var letterRowsView: some View {
+    private func letterRowsView(metrics: LayoutMetrics) -> some View {
         let showHints = typing.inputLanguage == .chinese && typing.chineseScheme == .xiaohe && typing.showXiaoheHints
         let uppercase = typing.inputLanguage == .english && typing.shift != .off
+        let expandH = metrics.keyGap / 2
+        let expandV = metrics.rowGap / 2
+
         return Group {
-            // Row 1: q..p
-            HStack(spacing: 4) {
+            // Row 1: q..p (10 uniform keys)
+            HStack(spacing: metrics.keyGap) {
                 ForEach(Self.letterRows[0], id: \.self) { key in
                     TypingLetterKey(
                         label: uppercase ? key.uppercased() : key,
                         hint: showHints ? Self.xiaoheHints[key] : nil,
-                        isDark: theme.isDark
+                        isDark: theme.isDark,
+                        cornerRadius: metrics.cornerRadius,
+                        expandH: expandH,
+                        expandV: expandV
                     ) {
                         typing.tapLetter(key)
                     }
+                    .frame(width: metrics.keyWidth, height: metrics.keyHeight)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
 
-            // Row 2: a..l
-            HStack(spacing: 4) {
+            // Row 2: a..l (9 uniform keys, exact Apple half-key stagger)
+            HStack(spacing: metrics.keyGap) {
                 ForEach(Self.letterRows[1], id: \.self) { key in
                     TypingLetterKey(
                         label: uppercase ? key.uppercased() : key,
                         hint: showHints ? Self.xiaoheHints[key] : nil,
-                        isDark: theme.isDark
+                        isDark: theme.isDark,
+                        cornerRadius: metrics.cornerRadius,
+                        expandH: expandH,
+                        expandV: expandV
                     ) {
                         typing.tapLetter(key)
                     }
+                    .frame(width: metrics.keyWidth, height: metrics.keyHeight)
                 }
             }
-            .padding(.horizontal, 16)
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
 
-            // Row 3: shift/delimiter + z..m + backspace
-            HStack(spacing: 4) {
-                TypingSpecialKey(isDark: theme.isDark, active: typing.shift != .off && typing.inputLanguage == .english) {
+            // Row 3: Shift + 12pt guard + z..m (uniform keyWidth) + 12pt guard + Delete
+            HStack(spacing: 0) {
+                TypingSpecialKey(
+                    isDark: theme.isDark,
+                    active: typing.shift != .off && typing.inputLanguage == .english,
+                    cornerRadius: metrics.cornerRadius,
+                    expandH: 3,
+                    expandV: expandV
+                ) {
                     typing.tapShift()
                 } label: {
                     if typing.inputLanguage == .chinese && typing.isComposing {
                         Text(verbatim: "'")
-                            .font(.system(size: 18, weight: .semibold, design: .rounded))
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
                     } else {
                         Image(systemName: shiftSymbolName)
-                            .font(.system(size: 15.5, weight: .medium))
+                            .font(.system(size: 17, weight: .medium))
                     }
                 }
-                .frame(width: 42)
+                .frame(width: metrics.row3SideWidth, height: metrics.keyHeight)
                 .accessibilityLabel(K("Shift"))
 
-                ForEach(Self.letterRows[2], id: \.self) { key in
-                    TypingLetterKey(
-                        label: uppercase ? key.uppercased() : key,
-                        hint: showHints ? Self.xiaoheHints[key] : nil,
-                        isDark: theme.isDark
-                    ) {
-                        typing.tapLetter(key)
+                Spacer(minLength: metrics.row3GuardGap)
+
+                HStack(spacing: metrics.keyGap) {
+                    ForEach(Self.letterRows[2], id: \.self) { key in
+                        TypingLetterKey(
+                            label: uppercase ? key.uppercased() : key,
+                            hint: showHints ? Self.xiaoheHints[key] : nil,
+                            isDark: theme.isDark,
+                            cornerRadius: metrics.cornerRadius,
+                            expandH: expandH,
+                            expandV: expandV
+                        ) {
+                            typing.tapLetter(key)
+                        }
+                        .frame(width: metrics.keyWidth, height: metrics.keyHeight)
                     }
                 }
 
-                TypingBackspaceKey(isDark: theme.isDark, action: { typing.tapBackspace() })
-                    .frame(width: 44)
-                    .accessibilityLabel(K("Delete"))
+                Spacer(minLength: metrics.row3GuardGap)
+
+                TypingBackspaceKey(
+                    isDark: theme.isDark,
+                    cornerRadius: metrics.cornerRadius,
+                    expandH: 3,
+                    expandV: expandV,
+                    action: { typing.tapBackspace() }
+                )
+                .frame(width: metrics.row3SideWidth, height: metrics.keyHeight)
+                .accessibilityLabel(K("Delete"))
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private func symbolRowsView(_ rows: [[String]], isSymbols: Bool) -> some View {
-        Group {
-            HStack(spacing: 4) {
+    private func symbolRowsView(_ rows: [[String]], isSymbols: Bool, metrics: LayoutMetrics) -> some View {
+        let expandH = metrics.keyGap / 2
+        let expandV = metrics.rowGap / 2
+        let symKeyWidth = floor((metrics.totalWidth - metrics.sideMargin * 2 - metrics.row3SideWidth * 2 - metrics.row3GuardGap * 2 - metrics.keyGap * 6) / 7)
+
+        return Group {
+            HStack(spacing: metrics.keyGap) {
                 ForEach(rows[0], id: \.self) { sym in
-                    TypingLetterKey(label: sym, hint: nil, isDark: theme.isDark) {
+                    TypingLetterKey(label: sym, hint: nil, isDark: theme.isDark, cornerRadius: metrics.cornerRadius, expandH: expandH, expandV: expandV) {
                         typing.tapSymbol(sym)
                     }
+                    .frame(width: metrics.keyWidth, height: metrics.keyHeight)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
 
-            HStack(spacing: 4) {
+            HStack(spacing: metrics.keyGap) {
                 ForEach(rows[1], id: \.self) { sym in
-                    TypingLetterKey(label: sym, hint: nil, isDark: theme.isDark) {
+                    TypingLetterKey(label: sym, hint: nil, isDark: theme.isDark, cornerRadius: metrics.cornerRadius, expandH: expandH, expandV: expandV) {
                         typing.tapSymbol(sym)
                     }
+                    .frame(width: metrics.keyWidth, height: metrics.keyHeight)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
 
-            HStack(spacing: 4) {
-                TypingSpecialKey(isDark: theme.isDark, active: false) {
+            HStack(spacing: 0) {
+                TypingSpecialKey(isDark: theme.isDark, active: false, cornerRadius: metrics.cornerRadius, expandH: 3, expandV: expandV) {
                     typing.setLayer(isSymbols ? .numbers : .symbols)
                 } label: {
                     Text(verbatim: isSymbols ? "123" : "#+=")
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(.system(size: 14.5, weight: .medium))
                 }
-                .frame(width: 46)
+                .frame(width: metrics.row3SideWidth, height: metrics.keyHeight)
 
-                ForEach(rows[2], id: \.self) { sym in
-                    TypingLetterKey(label: sym, hint: nil, isDark: theme.isDark) {
-                        typing.tapSymbol(sym)
+                Spacer(minLength: metrics.row3GuardGap)
+
+                HStack(spacing: metrics.keyGap) {
+                    ForEach(rows[2], id: \.self) { sym in
+                        TypingLetterKey(label: sym, hint: nil, isDark: theme.isDark, cornerRadius: metrics.cornerRadius, expandH: expandH, expandV: expandV) {
+                            typing.tapSymbol(sym)
+                        }
+                        .frame(width: max(metrics.keyWidth, symKeyWidth), height: metrics.keyHeight)
                     }
                 }
 
-                TypingBackspaceKey(isDark: theme.isDark, action: { typing.tapBackspace() })
-                    .frame(width: 46)
+                Spacer(minLength: metrics.row3GuardGap)
+
+                TypingBackspaceKey(isDark: theme.isDark, cornerRadius: metrics.cornerRadius, expandH: 3, expandV: expandV, action: { typing.tapBackspace() })
+                    .frame(width: metrics.row3SideWidth, height: metrics.keyHeight)
                     .accessibilityLabel(K("Delete"))
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private var bottomRow: some View {
+    private func bottomRow(metrics: LayoutMetrics) -> some View {
         let isCN = typing.inputLanguage == .chinese
         let isLetters = typing.layer == .letters
         let effectiveReturnLabel = typing.isComposing ? K("Confirm") : (returnKeyTitle ?? K("Return"))
         let highlightReturn = typing.isComposing || returnKeyProminent
-        return HStack(spacing: 4) {
-            TypingSpecialKey(isDark: theme.isDark, active: false) {
+        let expandV = metrics.rowGap / 2
+
+        return HStack(spacing: metrics.keyGap) {
+            TypingSpecialKey(isDark: theme.isDark, active: false, cornerRadius: metrics.cornerRadius, expandH: 2, expandV: expandV) {
                 typing.setLayer(isLetters ? .numbers : .letters)
             } label: {
                 Text(verbatim: isLetters ? "123" : "ABC")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
             }
-            .frame(width: 44)
+            .frame(width: metrics.isPad ? 58 : 46, height: metrics.keyHeight)
 
-            TypingSpecialKey(isDark: theme.isDark, active: false) {
+            TypingSpecialKey(isDark: theme.isDark, active: false, cornerRadius: metrics.cornerRadius, expandH: 2, expandV: expandV) {
                 typing.toggleInputLanguage()
             } label: {
                 Text(verbatim: isCN ? "中/En" : "En/中")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 13.5, weight: .medium))
             }
-            .frame(width: 44)
+            .frame(width: metrics.isPad ? 62 : 48, height: metrics.keyHeight)
 
             if showsNextKeyboard {
                 #if os(iOS)
                 if let makeNextKeyboardButton {
                     TypingNativeGlobeKey(
                         isDark: theme.isDark,
+                        cornerRadius: metrics.cornerRadius,
                         accessibilityLabel: K("Next keyboard"),
                         makeButton: makeNextKeyboardButton
                     )
-                    .frame(width: 38)
+                    .frame(width: metrics.isPad ? 50 : 42, height: metrics.keyHeight)
                 } else {
-                    TypingSpecialKey(isDark: theme.isDark, active: false, action: nextKeyboard) {
+                    TypingSpecialKey(isDark: theme.isDark, active: false, cornerRadius: metrics.cornerRadius, expandH: 2, expandV: expandV, action: nextKeyboard) {
                         Image(systemName: "globe")
-                            .font(.system(size: 15.5, weight: .medium))
+                            .font(.system(size: 17, weight: .medium))
                     }
-                    .frame(width: 38)
+                    .frame(width: metrics.isPad ? 50 : 42, height: metrics.keyHeight)
                     .accessibilityLabel(K("Next keyboard"))
                 }
                 #else
-                TypingSpecialKey(isDark: theme.isDark, active: false, action: nextKeyboard) {
+                TypingSpecialKey(isDark: theme.isDark, active: false, cornerRadius: metrics.cornerRadius, expandH: 2, expandV: expandV, action: nextKeyboard) {
                     Image(systemName: "globe")
-                        .font(.system(size: 15.5, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                 }
-                .frame(width: 38)
+                .frame(width: metrics.isPad ? 50 : 42, height: metrics.keyHeight)
                 .accessibilityLabel(K("Next keyboard"))
                 #endif
             }
 
-            if isCN && isLetters {
-                TypingLetterKey(label: "，", hint: nil, isDark: theme.isDark) {
-                    typing.tapSymbol("，")
-                }
-                .frame(width: 30)
-            }
-
+            // Spacious Apple-native Spacebar
             Button {
                 playKeyFeedback()
                 typing.tapSpace()
             } label: {
                 Text(spaceTitle)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 15, weight: .regular))
                     .foregroundStyle(theme.colors.textPrimary.color)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(TypingKeySurface(prominent: true, isDark: theme.isDark))
+                    .background(TypingKeySurface(prominent: true, isDark: theme.isDark, cornerRadius: metrics.cornerRadius))
+                    .padding(.vertical, -expandV)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, expandV)
             }
             .buttonStyle(TypingKeyTapStyle())
+            .frame(height: metrics.keyHeight)
 
-            if isCN && isLetters {
-                TypingLetterKey(label: "。", hint: nil, isDark: theme.isDark) {
-                    typing.tapSymbol("。")
-                }
-                .frame(width: 30)
-            }
-
-            TypingSpecialKey(isDark: theme.isDark, active: highlightReturn) {
+            // Spacious Apple-native Return / Confirm key
+            TypingSpecialKey(isDark: theme.isDark, active: highlightReturn, cornerRadius: metrics.cornerRadius, expandH: 2, expandV: expandV) {
                 typing.tapReturn()
             } label: {
                 Text(verbatim: effectiveReturnLabel)
-                    .font(.system(size: 13.5, weight: highlightReturn ? .semibold : .medium))
+                    .font(.system(size: 15, weight: highlightReturn ? .semibold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(width: 62)
+            .frame(width: metrics.isPad ? 104 : 84, height: metrics.keyHeight)
         }
     }
 
@@ -478,6 +580,9 @@ private struct TypingLetterKey: View {
     let label: String
     let hint: String?
     let isDark: Bool
+    let cornerRadius: CGFloat
+    let expandH: CGFloat
+    let expandV: CGFloat
     let action: () -> Void
 
     var body: some View {
@@ -486,27 +591,31 @@ private struct TypingLetterKey: View {
             action()
         } label: {
             ZStack {
-                TypingKeySurface(prominent: true, isDark: isDark)
+                TypingKeySurface(prominent: true, isDark: isDark, cornerRadius: cornerRadius)
+                Text(verbatim: label)
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(Color.primary)
+                    .offset(y: hint == nil ? 0 : 2)
+            }
+            .overlay(alignment: .topTrailing) {
                 if let hint, !hint.isEmpty {
-                    VStack(spacing: 0) {
-                        Text(verbatim: hint)
-                            .font(.system(size: 8, weight: .medium, design: .rounded))
-                            .foregroundStyle(Color.secondary.opacity(0.82))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        Text(verbatim: label)
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundStyle(Color.primary)
-                            .offset(y: -1)
-                    }
-                    .padding(.vertical, 1)
-                } else {
-                    Text(verbatim: label)
-                        .font(.system(size: 19, weight: .regular))
-                        .foregroundStyle(Color.primary)
+                    Text(verbatim: hint)
+                        .font(.system(size: 8.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color.secondary.opacity(0.62))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.top, 2)
+                        .padding(.trailing, 2.5)
+                        .allowsHitTesting(false)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Expand hit area into half of each adjacent gap without changing visual size
+            .padding(.horizontal, -expandH)
+            .padding(.vertical, -expandV)
+            .contentShape(Rectangle())
+            .padding(.horizontal, expandH)
+            .padding(.vertical, expandV)
         }
         .buttonStyle(TypingKeyTapStyle())
     }
@@ -515,6 +624,9 @@ private struct TypingLetterKey: View {
 private struct TypingSpecialKey<Label: View>: View {
     let isDark: Bool
     let active: Bool
+    let cornerRadius: CGFloat
+    let expandH: CGFloat
+    let expandV: CGFloat
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -526,7 +638,12 @@ private struct TypingSpecialKey<Label: View>: View {
             label()
                 .foregroundStyle(active ? (isDark ? Color.black : Color.white) : Color.primary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(TypingKeySurface(prominent: false, isDark: isDark, highlighted: active))
+                .background(TypingKeySurface(prominent: false, isDark: isDark, cornerRadius: cornerRadius, highlighted: active))
+                .padding(.horizontal, -expandH)
+                .padding(.vertical, -expandV)
+                .contentShape(Rectangle())
+                .padding(.horizontal, expandH)
+                .padding(.vertical, expandV)
         }
         .buttonStyle(TypingKeyTapStyle())
     }
@@ -534,6 +651,9 @@ private struct TypingSpecialKey<Label: View>: View {
 
 private struct TypingBackspaceKey: View {
     let isDark: Bool
+    let cornerRadius: CGFloat
+    let expandH: CGFloat
+    let expandV: CGFloat
     let action: () -> Void
 
     @State private var repeating: Task<Void, Never>?
@@ -542,13 +662,17 @@ private struct TypingBackspaceKey: View {
     var body: some View {
         let pressed = repeating != nil
         Image(systemName: "delete.left")
-            .font(.system(size: 15.5, weight: .medium))
+            .font(.system(size: 17, weight: .medium))
             .foregroundStyle(Color.primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(TypingKeySurface(prominent: false, isDark: isDark, highlighted: false, pressed: pressed))
-            .scaleEffect(pressed ? 0.94 : 1)
+            .background(TypingKeySurface(prominent: false, isDark: isDark, cornerRadius: cornerRadius, highlighted: false, pressed: pressed))
+            .scaleEffect(pressed ? 0.96 : 1)
             .animation(.easeOut(duration: 0.08), value: pressed)
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .padding(.horizontal, -expandH)
+            .padding(.vertical, -expandV)
+            .contentShape(Rectangle())
+            .padding(.horizontal, expandH)
+            .padding(.vertical, expandV)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .updating($pressing) { _, state, _ in
@@ -587,14 +711,15 @@ private struct TypingBackspaceKey: View {
 #if os(iOS)
 private struct TypingNativeGlobeKey: View {
     let isDark: Bool
+    let cornerRadius: CGFloat
     let accessibilityLabel: String
     let makeButton: () -> UIButton
 
     var body: some View {
         ZStack {
-            TypingKeySurface(prominent: false, isDark: isDark)
+            TypingKeySurface(prominent: false, isDark: isDark, cornerRadius: cornerRadius)
             Image(systemName: "globe")
-                .font(.system(size: 15.5, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Color.primary)
                 .allowsHitTesting(false)
             TypingGlobeButtonOverlay(makeButton: makeButton)
@@ -622,19 +747,16 @@ private struct TypingGlobeButtonOverlay: UIViewRepresentable {
 private struct TypingKeySurface: View {
     let prominent: Bool
     let isDark: Bool
+    let cornerRadius: CGFloat
     var highlighted: Bool = false
     var pressed: Bool = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(fill)
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.06), lineWidth: 0.5)
-            )
             .shadow(
-                color: .black.opacity(prominent ? (isDark ? 0.30 : 0.14) : 0.06),
-                radius: 0.6,
+                color: .black.opacity(prominent ? (isDark ? 0.45 : 0.32) : (isDark ? 0.35 : 0.22)),
+                radius: 0,
                 x: 0,
                 y: 1
             )
@@ -642,17 +764,17 @@ private struct TypingKeySurface: View {
 
     private var fill: Color {
         if highlighted {
-            return isDark ? Color.white.opacity(0.88) : Color(white: 0.15)
+            return isDark ? Color.white.opacity(0.90) : Color(white: 0.14)
         }
         switch (isDark, prominent, pressed) {
-        case (true, true, false): return Color.white.opacity(0.20)
-        case (true, true, true): return Color.white.opacity(0.30)
-        case (true, false, false): return Color.white.opacity(0.10)
-        case (true, false, true): return Color.white.opacity(0.20)
-        case (false, true, false): return Color.white.opacity(0.96)
-        case (false, true, true): return Color.white.opacity(0.75)
-        case (false, false, false): return Color.black.opacity(0.08)
-        case (false, false, true): return Color.black.opacity(0.16)
+        case (true, true, false): return Color.white.opacity(0.28)
+        case (true, true, true): return Color.white.opacity(0.42)
+        case (true, false, false): return Color.white.opacity(0.14)
+        case (true, false, true): return Color.white.opacity(0.26)
+        case (false, true, false): return Color.white
+        case (false, true, true): return Color(white: 0.84)
+        case (false, false, false): return Color(red: 0.67, green: 0.70, blue: 0.74, opacity: 0.65)
+        case (false, false, true): return Color(red: 0.58, green: 0.61, blue: 0.66, opacity: 0.80)
         }
     }
 }
@@ -660,8 +782,8 @@ private struct TypingKeySurface: View {
 private struct TypingKeyTapStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .animation(.easeOut(duration: 0.06), value: configuration.isPressed)
+            .brightness(configuration.isPressed ? -0.06 : 0)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.05), value: configuration.isPressed)
     }
 }
