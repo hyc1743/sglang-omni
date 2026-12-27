@@ -270,6 +270,10 @@ struct KeyboardSettings: View {
                             .voxtText(.body)
                             .accessibilityIdentifier("keyboard.xiaoheHints")
                     }
+
+                    Toggle(L("Haptic feedback"), isOn: $model.settings.keyboard.typing.hapticsEnabled)
+                        .voxtText(.body)
+                        .accessibilityIdentifier("keyboard.haptics")
                 } header: {
                     VoxtSectionHeader(L("Typing"))
                         .textCase(nil)

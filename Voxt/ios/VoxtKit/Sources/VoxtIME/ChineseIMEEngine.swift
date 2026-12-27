@@ -446,19 +446,24 @@ public final class ChineseIMEEngine: @unchecked Sendable {
         // Collect paths of length 1..4 edges starting at each `pos`
         func enumerateEdgeChains(from start: Int, maxEdges: Int) -> [[LatticeEdge]] {
             var chains: [[LatticeEdge]] = []
-            func dfs(pos: Int, current: [LatticeEdge]) {
+            func dfs(pos: Int, current: [LatticeEdge], partialCount: Int) {
                 if !current.isEmpty {
                     chains.append(current)
                 }
                 guard current.count < maxEdges, pos < n else { return }
-                // Prefer full edges over partial when branching to keep search fast
-                let edges = outgoing[pos].prefix(current.isEmpty ? 6 : 4)
+                // Prefer full edges over partial when branching to keep search fast;
+                // cap partial edges to avoid exponential blowup while preserving 2-letter
+                // abbreviations ("zg" -> 中国) and trailing incomplete syllables ("nih" -> 你好).
+                let edges = outgoing[pos].prefix(current.isEmpty ? 5 : 3)
                 for e in edges {
-                    dfs(pos: e.end, current: current + [e])
-                    if chains.count >= 48 { return }
+                    let nextPartial = partialCount + (e.isPartial ? 1 : 0)
+                    if nextPartial > 2 { continue }
+                    if e.isPartial && current.count >= 2 && e.end < n { continue }
+                    dfs(pos: e.end, current: current + [e], partialCount: nextPartial)
+                    if chains.count >= 24 { return }
                 }
             }
-            dfs(pos: start, current: [])
+            dfs(pos: start, current: [], partialCount: 0)
             return chains
         }
 
@@ -554,12 +559,13 @@ public final class ChineseIMEEngine: @unchecked Sendable {
 
     private func expandPinyinEdges(_ chain: [LatticeEdge]) -> [[UInt16]] {
         var seqs: [[UInt16]] = [[]]
-        let maxTotal = chain.count == 2 ? 48 : 24
+        let isTwoPartAbbrev = chain.count == 2 && chain[0].isPartial && chain[1].isPartial
+        let maxTotal = isTwoPartAbbrev ? 36 : (chain.count == 2 ? 16 : 12)
         for edge in chain {
             let cap: Int
             if chain.count == 1 {
                 cap = 8
-            } else if chain.count == 2 && edge.isPartial {
+            } else if isTwoPartAbbrev {
                 cap = 6
             } else {
                 cap = edge.isPartial ? 3 : 2

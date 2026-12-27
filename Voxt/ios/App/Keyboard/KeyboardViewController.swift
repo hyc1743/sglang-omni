@@ -298,4 +298,9 @@ private final class ProxyInput: TextInput {
     func deleteBackward() {
         proxy?.deleteBackward()
     }
+
+    func adjustTextPosition(byCharacterOffset offset: Int) {
+        guard offset != 0 else { return }
+        proxy?.adjustTextPosition(byCharacterOffset: offset)
+    }
 }

@@ -613,16 +613,15 @@ def collect_embedded_components(repo_root: Path) -> list[dict[str, str]]:
         )
 
     # 5. Offline Chinese IME lexicon (rime-wanxiang-data, CC-BY-4.0)
-    ime_dat = (
+    ime_resources = (
         repo_root
         / "ios"
         / "VoxtKit"
         / "Sources"
         / "VoxtIME"
         / "Resources"
-        / "voxt-ime-zh.dat"
     )
-    if ime_dat.is_file():
+    if (ime_resources / "NOTICE-LEXICON.md").is_file() or (ime_resources / "voxt-ime-zh.dat").is_file():
         entries.append(
             {
                 "id": "embedded:rime-wanxiang-data",

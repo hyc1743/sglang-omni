@@ -216,6 +216,27 @@ struct TypingKeyboardView: View {
                     }
                     .padding(.leading, 4)
                     Spacer(minLength: 4)
+                } else if typing.inputLanguage == .english && !typing.englishSuggestions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(typing.englishSuggestions, id: \.self) { word in
+                                Button {
+                                    VoxtHaptics.selection()
+                                    typing.selectEnglishSuggestion(word)
+                                } label: {
+                                    Text(verbatim: word)
+                                        .font(.system(size: 16, weight: .regular))
+                                        .foregroundStyle(theme.colors.textPrimary.color)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 5)
+                                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(pillFill))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text("Voxt")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -252,18 +273,24 @@ struct TypingKeyboardView: View {
     }
 
     private var schemeToggleButton: some View {
-        Button {
-            VoxtHaptics.selection()
-            typing.toggleChineseScheme()
-        } label: {
-            Text(typing.chineseScheme == .xiaohe ? K("Xiaohe") : K("Pinyin"))
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(theme.colors.textPrimary.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(pillFill))
-        }
-        .buttonStyle(.plain)
+        Text(typing.chineseScheme == .xiaohe ? K("Xiaohe") : K("Pinyin"))
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(theme.colors.textPrimary.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(pillFill))
+            .contentShape(Capsule())
+            .onTapGesture {
+                VoxtHaptics.selection()
+                typing.toggleChineseScheme()
+            }
+            .onLongPressGesture(minimumDuration: 0.45) {
+                if typing.chineseScheme == .xiaohe {
+                    VoxtHaptics.selection()
+                    typing.toggleXiaoheHints()
+                }
+            }
+            .accessibilityAddTraits(.isButton)
     }
 
     // MARK: - Expanded Candidate Grid
@@ -514,21 +541,22 @@ struct TypingKeyboardView: View {
                 #endif
             }
 
-            // Spacious Apple-native Spacebar
-            Button {
-                playKeyFeedback()
-                typing.tapSpace()
-            } label: {
-                Text(spaceTitle)
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(theme.colors.textPrimary.color)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(TypingKeySurface(prominent: true, isDark: theme.isDark, cornerRadius: metrics.cornerRadius))
-                    .padding(.vertical, -expandV)
-                    .contentShape(Rectangle())
-                    .padding(.vertical, expandV)
-            }
-            .buttonStyle(TypingKeyTapStyle())
+            // Spacious Apple-native Spacebar (tap for space / commit, horizontal drag to move cursor)
+            TypingSpacebarKey(
+                title: spaceTitle,
+                isDark: theme.isDark,
+                cornerRadius: metrics.cornerRadius,
+                expandV: expandV,
+                canSlideCursor: !typing.isComposing,
+                onTap: {
+                    playKeyFeedback()
+                    typing.tapSpace()
+                },
+                onMoveCursor: { delta in
+                    VoxtHaptics.selection()
+                    typing.moveCursor(by: delta)
+                }
+            )
             .frame(height: metrics.keyHeight)
 
             // Spacious Apple-native Return / Confirm key
@@ -570,10 +598,76 @@ struct TypingKeyboardView: View {
 
 @MainActor
 private func playKeyFeedback() {
-    #if os(iOS)
-    UIDevice.current.playInputClick()
-    #endif
+    VoxtHaptics.keyClick()
     VoxtHaptics.lightImpact()
+}
+
+private struct TypingSpacebarKey: View {
+    let title: String
+    let isDark: Bool
+    let cornerRadius: CGFloat
+    let expandV: CGFloat
+    let canSlideCursor: Bool
+    let onTap: () -> Void
+    let onMoveCursor: (Int) -> Void
+
+    @Environment(\.voxtTheme) private var theme
+    @State private var isPressed = false
+    @State private var isSliding = false
+    @State private var lastSteppedX: CGFloat = 0
+
+    private static let slideActivationDistance: CGFloat = 14
+    private static let pointsPerCursorStep: CGFloat = 12
+
+    var body: some View {
+        Text(verbatim: title)
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(theme.colors.textPrimary.color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(TypingKeySurface(prominent: true, isDark: isDark, cornerRadius: cornerRadius, pressed: isPressed))
+            .scaleEffect(isPressed && !isSliding ? 0.985 : 1)
+            .animation(.easeOut(duration: 0.05), value: isPressed)
+            .padding(.vertical, -expandV)
+            .contentShape(Rectangle())
+            .padding(.vertical, expandV)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !isPressed {
+                            isPressed = true
+                            isSliding = false
+                            lastSteppedX = value.location.x
+                        }
+                        guard canSlideCursor else { return }
+                        let totalDX = value.translation.width
+                        if !isSliding, abs(totalDX) >= Self.slideActivationDistance {
+                            isSliding = true
+                            lastSteppedX = value.location.x
+                            let initialStep = totalDX > 0 ? 1 : -1
+                            onMoveCursor(initialStep)
+                            return
+                        }
+                        if isSliding {
+                            let dx = value.location.x - lastSteppedX
+                            let steps = Int((dx / Self.pointsPerCursorStep).rounded(.towardZero))
+                            if steps != 0 {
+                                lastSteppedX += CGFloat(steps) * Self.pointsPerCursorStep
+                                onMoveCursor(steps)
+                            }
+                        }
+                    }
+                    .onEnded { _ in
+                        let didSlide = isSliding
+                        isPressed = false
+                        isSliding = false
+                        if !didSlide {
+                            onTap()
+                        }
+                    }
+            )
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap() }
+    }
 }
 
 private struct TypingLetterKey: View {

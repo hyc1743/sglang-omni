@@ -1,5 +1,6 @@
 import Foundation
 import VoxtBridge
+import VoxtDesign
 
 /// What the keyboard types into: the other app's text field (the
 /// extension's UITextDocumentProxy).
@@ -12,10 +13,12 @@ public protocol TextInput: AnyObject {
     var selectedText: String? { get }
     func insertText(_ text: String)
     func deleteBackward()
+    func adjustTextPosition(byCharacterOffset offset: Int)
 }
 
 public extension TextInput {
     var isReadyForInput: Bool { true }
+    func adjustTextPosition(byCharacterOffset offset: Int) {}
 }
 
 /// Safely reads Objective-C `UITextDocumentProxy.documentIdentifier` without crashing when
@@ -280,8 +283,10 @@ public final class KeyboardModel: ObservableObject {
         self.typing = TypingController(
             input: input,
             userFrequencyURL: channel?.userFrequencyURL,
-            preference: initialTypingPref
+            preference: initialTypingPref,
+            hasSharedPreference: channel != nil
         )
+        VoxtHaptics.isEnabled = self.typing.hapticsEnabled
         self.lastTypingFieldID = input.documentIdentifier
         // A keyboard recreated after an extension reload does not blindly auto-type
         // into an unknown field, but surfaces any fresh unacknowledged answer for
@@ -295,6 +300,14 @@ public final class KeyboardModel: ObservableObject {
             }
         } else {
             lastTyped = 0
+        }
+        self.typing.onPreferenceChange = { [weak self] showHints, haptics in
+            guard let self else { return }
+            var updated = self.lastSyncedTypingPref
+            updated.showXiaoheHints = showHints
+            updated.hapticsEnabled = haptics
+            self.lastSyncedTypingPref = updated
+            try? self.channel?.setTypingPreference(updated)
         }
         inKeyboardBackend?.setAvailabilityChangeHandler { [weak self] in
             guard let self else { return }
@@ -326,6 +339,7 @@ public final class KeyboardModel: ObservableObject {
     /// while briefly dismissed if the user returned to the same text field.
     public func appear() {
         onScreen = true
+        syncTypingPreferenceFromChannel()
         let now = Date()
         if now.timeIntervalSince(lastAppearedWriteAt) >= 0.25 {
             lastAppearedWriteAt = now
@@ -1640,8 +1654,23 @@ public final class KeyboardModel: ObservableObject {
         }
     }
 
+    private func syncTypingPreferenceFromChannel() {
+        guard let channel else { return }
+        let pref = channel.typingPreference()
+        if pref != lastSyncedTypingPref {
+            let defaultChanged = pref.defaultMode != lastSyncedTypingPref.defaultMode
+            lastSyncedTypingPref = pref
+            typing.apply(preference: pref)
+            VoxtHaptics.isEnabled = typing.hapticsEnabled
+            if defaultChanged {
+                surfaceMode = pref.defaultMode
+            }
+        }
+    }
+
     /// Reads the app's state: types a new answer, then shows the state.
     func refresh(checkLanguage: Bool = true) {
+        syncTypingPreferenceFromChannel()
         guard let channel else {
             show(.needsFullAccess)
             return
@@ -1667,15 +1696,6 @@ public final class KeyboardModel: ObservableObject {
             let preferredLanguage = channel.language()
             if language != preferredLanguage {
                 language = preferredLanguage
-            }
-            let pref = channel.typingPreference()
-            if pref != lastSyncedTypingPref {
-                let defaultChanged = pref.defaultMode != lastSyncedTypingPref.defaultMode
-                lastSyncedTypingPref = pref
-                typing.apply(preference: pref)
-                if defaultChanged {
-                    surfaceMode = pref.defaultMode
-                }
             }
         }
         let waiting = state.map { $0.phase == .processing && $0.isAlive(at: now) ? $0.message : "" } ?? ""

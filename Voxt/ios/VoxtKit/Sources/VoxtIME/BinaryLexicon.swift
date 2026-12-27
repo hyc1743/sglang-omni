@@ -31,9 +31,12 @@ public final class BinaryLexicon: @unchecked Sendable {
     private let stringPoolOff: Int
     private let stringPoolSize: Int
 
-    /// Loads the bundled simplified Chinese lexicon (`voxt-ime-zh.dat`) from `VoxtIME`'s resources.
+    /// Loads the bundled simplified Chinese lexicon (`voxt-ime-zh.dat`) from `VoxtIME`'s
+    /// SwiftPM resource bundle or the hosting app/extension bundle (when generated at build time).
     public static func bundled() -> BinaryLexicon? {
-        guard let url = Bundle.module.url(forResource: "voxt-ime-zh", withExtension: "dat") else {
+        guard let url = Bundle.module.url(forResource: "voxt-ime-zh", withExtension: "dat")
+            ?? Bundle.main.url(forResource: "voxt-ime-zh", withExtension: "dat")
+        else {
             return nil
         }
         return BinaryLexicon(url: url)

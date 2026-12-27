@@ -187,7 +187,7 @@ public struct RootView: View {
         .environment(\.locale, model.uiLocale)
         .background(
             Color.clear
-                .fileImporter(isPresented: $model.choosingLibrary, allowedContentTypes: [.voxtLibrary]) { result in
+                .fileImporter(isPresented: $model.choosingLibrary, allowedContentTypes: [.voxtLibrary, .data, .item]) { result in
                     switch result {
                     case .success(let url):
                         Task { @MainActor in

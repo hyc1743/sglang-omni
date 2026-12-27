@@ -44,11 +44,31 @@ public struct KeyboardTypingPreference: Codable, Equatable, Sendable {
     public var chineseScheme: ChineseScheme
     /// Show subtle Xiaohe final hints on 26-key caps while in Xiaohe mode.
     public var showXiaoheHints: Bool
+    /// Enable haptic vibration feedback on keyboard taps.
+    public var hapticsEnabled: Bool
 
-    public init(defaultMode: SurfaceMode = .voice, chineseScheme: ChineseScheme = .xiaohe, showXiaoheHints: Bool = true) {
+    public init(
+        defaultMode: SurfaceMode = .voice,
+        chineseScheme: ChineseScheme = .xiaohe,
+        showXiaoheHints: Bool = true,
+        hapticsEnabled: Bool = true
+    ) {
         self.defaultMode = defaultMode
         self.chineseScheme = chineseScheme
         self.showXiaoheHints = showXiaoheHints
+        self.hapticsEnabled = hapticsEnabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case defaultMode, chineseScheme, showXiaoheHints, hapticsEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        defaultMode = try c.decodeIfPresent(SurfaceMode.self, forKey: .defaultMode) ?? .voice
+        chineseScheme = try c.decodeIfPresent(ChineseScheme.self, forKey: .chineseScheme) ?? .xiaohe
+        showXiaoheHints = try c.decodeIfPresent(Bool.self, forKey: .showXiaoheHints) ?? true
+        hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
     }
 }
 
@@ -1151,15 +1171,41 @@ public final class DictationChannel: @unchecked Sendable {
     /// The App Group both targets name in their Info.plist (VoxtAppGroup),
     /// set from the build setting VOXT_APP_GROUP.
     public static var appGroup: String? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "VoxtAppGroup") as? String, !group.isEmpty else { return nil }
-        return group
+        if let group = Bundle.main.object(forInfoDictionaryKey: "VoxtAppGroup") as? String, !group.isEmpty {
+            return group
+        }
+        return derivedAppGroupFromBundleID()
+    }
+
+    /// Derives `group.<mainBundleID>` by stripping known extension suffixes so re-signed / custom
+    /// bundle-ID builds still locate their shared container even if `VoxtAppGroup` wasn't rewritten.
+    private static func derivedAppGroupFromBundleID() -> String? {
+        guard var id = Bundle.main.bundleIdentifier, !id.isEmpty else { return nil }
+        for suffix in [".keyboard", ".liveactivity", ".widget", ".extension"] {
+            if id.hasSuffix(suffix) {
+                id.removeLast(suffix.count)
+                break
+            }
+        }
+        return id.isEmpty ? nil : "group.\(id)"
     }
 
     /// The channel in the App Group's container; nil when the container
     /// cannot be opened (a keyboard without full access, or no group).
     public static func shared(group: String? = appGroup) -> DictationChannel? {
-        guard let group, let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        return DictationChannel(directory: container.appendingPathComponent("Dictation", isDirectory: true), name: group)
+        var candidates: [String] = []
+        if let group, !group.isEmpty {
+            candidates.append(group)
+        }
+        if let derived = derivedAppGroupFromBundleID(), !candidates.contains(derived) {
+            candidates.append(derived)
+        }
+        for candidate in candidates {
+            if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: candidate) {
+                return DictationChannel(directory: container.appendingPathComponent("Dictation", isDirectory: true), name: candidate)
+            }
+        }
+        return nil
     }
 
     let directory: URL
