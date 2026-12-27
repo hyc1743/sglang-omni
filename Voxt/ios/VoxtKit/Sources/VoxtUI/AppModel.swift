@@ -4413,30 +4413,19 @@ public final class AppModel: ObservableObject {
         defer {
             if scoped { url.stopAccessingSecurityScopedResource() }
             Self.cleanupInboxCopyIfNeeded(url)
+            let parent = url.deletingLastPathComponent()
+            if parent.lastPathComponent.hasPrefix("voxt-pick-") {
+                try? FileManager.default.removeItem(at: parent)
+            }
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let copy = dir.appendingPathComponent("import.voxtlibrary")
-        // Coordinate reads so iCloud Drive / third-party Files providers materialize the file,
-        // and write a fresh writable copy so SQLite can open it even if the source is read-only.
-        var coordinationError: NSError?
-        var readError: Error?
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinatedURL in
-            do {
-                let data = try Data(contentsOf: coordinatedURL)
-                try data.write(to: copy, options: .atomic)
-            } catch {
-                readError = error
-            }
-        }
-        if let coordinationError {
-            throw coordinationError
-        }
-        if let readError {
-            try FileManager.default.copyItem(at: url, to: copy)
-        }
+        let data = try await Task.detached(priority: .userInitiated) {
+            try Data(contentsOf: url)
+        }.value
+        try data.write(to: copy, options: .atomic)
         return try await core.readLibrary(at: copy.path, snippets: settings.snippets)
     }
 
