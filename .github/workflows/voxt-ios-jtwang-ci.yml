@@ -28,11 +28,16 @@ jobs:
           sudo cp -R /tmp/xcodegen/xcodegen/share/xcodegen /usr/local/share/xcodegen
           xcodegen --version
 
-      - name: Verify VoxtIME and VoxtKeyboard compile on macOS
+      - name: Generate Chinese IME lexicon via build script
+        run: |
+          python3 Voxt/ios/scripts/build-ime-lexicon.py
+          ls -lh Voxt/ios/VoxtKit/Sources/VoxtIME/Resources/voxt-ime-zh.dat
+
+      - name: Run VoxtIME behavior tests and benchmarks (Debug + Release -O)
         run: |
           cd Voxt/ios/VoxtKit
-          swift build --target VoxtIME
-          swift build --target VoxtKeyboard
+          VOXT_IME_ONLY=1 swift test --no-parallel
+          VOXT_IME_ONLY=1 swift test -c release --no-parallel
 
       - name: Generate Xcode project
         working-directory: Voxt/ios/App
@@ -65,7 +70,9 @@ jobs:
           APP_PATH="build-ios/Build/Products/Debug-iphoneos/Voxt.app"
           test -d "$APP_PATH"
           test -d "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex"
-          test -n "$(find "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex" -name 'voxt-ime-zh.dat')"
+          DAT_COUNT="$(find "$APP_PATH/PlugIns/VoxtKeyboardExtension.appex" -name 'voxt-ime-zh.dat' | wc -l | tr -d ' ')"
+          echo "Embedded voxt-ime-zh.dat count: $DAT_COUNT"
+          test "$DAT_COUNT" -eq 1
           python3 - "$APP_PATH" "Voxt-iOS-jtwang-Shuangpin.ipa" <<'PY'
           import os, pathlib, sys, zipfile
           app_dir = pathlib.Path(sys.argv[1])
